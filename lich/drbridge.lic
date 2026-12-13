@@ -1,0 +1,189 @@
+# quiet
+# One request from DRBridge. Reply only on the requesting loopback connection.
+require 'json'
+
+port, token, encoded = variable.drop(1)
+exit unless /\A\d{1,5}\z/.match?(port) && /\A[0-9a-f]{32}\z/.match?(token)
+client = detachable_clients_snapshot.find do |socket|
+  next unless socket.alive? && socket.declared_feeds&.include?(:script_list)
+
+  peer = socket.remote_address
+  peer.ip_address == '127.0.0.1' && peer.ip_port == port.to_i
+rescue IOError, SystemCallError
+  false # Another client detached while taking the snapshot.
+end
+exit unless client
+
+# Keep the existing hand names for clients. IDs distinguish similar items.
+readiness = lambda do
+  indicators = XMLData.indicator.dup
+  flag = ->(name) { { 'y' => true, 'n' => false }[indicators["Icon#{name}"]] }
+  posture = %w[standing sitting kneeling prone].find { |pose| flag.call(pose.upcase) }
+  left, right = GameObj.left_hand, GameObj.right_hand
+  {
+    posture: posture, stunned: flag.call('STUNNED'), dead: flag.call('DEAD'),
+    webbed: flag.call('WEBBED'), hidden: flag.call('HIDDEN'),
+    roundtime: checkrt.ceil(2), cast_roundtime: checkcastrt.ceil(2),
+    hands: { left: left&.name, right: right&.name },
+    hand_ids: { left: left&.id, right: right&.id }
+  }
+end
+
+adapter = nil
+snapshot = lambda do
+  # Only cached values. In particular, never issue HEALTH, LOOK or EXP.
+  indicators = XMLData.indicator.dup
+  {
+    character: checkname,
+    captured_at: Time.now.utc.strftime('%Y-%m-%dT%H:%M:%SZ'),
+    location: { id: Room.current&.id, title: DRRoom.title.to_s.gsub(/\A\[+|\]+\z/, ''), npcs: DRRoom.npcs, exits: DRRoom.exits },
+    health: {
+      vitality: DRStats.health, stamina: DRStats.fatigue, mana: DRStats.mana,
+      spirit: DRStats.spirit, concentration: DRStats.concentration,
+      bleeding: { 'y' => true, 'n' => false }[indicators['IconBLEEDING']],
+      encumbrance: DRStats.encumbrance&.strip
+    },
+    **readiness.call,
+    circle: DRStats.circle, tdps: DRStats.tdps,
+    active_spells: XMLData.dr_active_spells&.keys,
+    players: DRRoom.pcs&.dup,
+    prepared_spell: XMLData.prepared_spell,
+    scripts: Script.running.reject { |s| s.equal?(Script.current) || s.name.start_with?('drbridge') }.map do |s|
+      info = { name: s.name, paused: s.paused? }
+      # Never forward arbitrary script arguments.
+      if adapter && checkname == adapter::CHARACTER && adapter.respond_to?(:hunt)
+        metadata = adapter.hunt(s)
+        info.merge!(metadata.slice(:mode, :hunt)) if metadata
+      end
+      info
+    end,
+    skills: DRSkill.list.dup.to_h do |skill|
+      [skill.name, { rank: skill.rank, percent: skill.percent, mindstate: skill.exp,
+                     gained: DRSkill.gained_exp(skill.name) }]
+    end
+  }
+end
+
+# Write privately, even before a prompt. Escape markup in watched game text.
+reply = lambda do |data|
+  payload = JSON.generate(data, ascii_only: true).gsub('<') { '\u003c' }
+  client.puts("\nDRBRIDGE/1 #{token} #{payload}\n")
+end
+
+attempted = false
+begin
+  root = File.dirname(File.realpath(File.join(SCRIPT_DIR, 'custom', 'drbridge.lic')))
+  require File.join(root, '..', 'lib', 'integration')
+  if !encoded
+    adapter = DRBridge::Integration.load_from(SCRIPT_DIR)
+    reply.call(snapshot.call)
+  else
+    require File.join(root, 'controller')
+    load File.join(root, 'controller.rb') unless DRBridge::Controller.method_defined?(:routes)
+    # Upgrade an already connected session once, without restarting Lich.
+    unless defined?(DRBridge::Request::REVISION) && DRBridge::Request::REVISION == 3
+      load File.join(root, '..', 'lib', 'request.rb')
+    end
+    action, *args = DRBridge::Request.decode(encoded)
+    observer = Script.current
+    if (observer.name == 'drbridge-watch') != (action == 'watch')
+      raise DRBridge::Error, 'Invalid bridge endpoint'
+    end
+    if %w[doctor command step].include?(action)
+      require File.join(root, 'command')
+      load File.join(root, 'reply.rb') unless DRBridge::Reply.respond_to?(:experience?)
+      load File.join(root, 'command.rb') unless defined?(DRBridge::Command::REVISION)
+      unless DRBridge::Command::REVISION == DRBridge::Request::REVISION
+        raise DRBridge::Error, 'Command helper revision mismatch. Restart Lich when idle.'
+      end
+    end
+    case action
+    when 'doctor'
+      # Probe capabilities only. In particular, Inventory.refresh issues a
+      # game request and must never run as part of doctor.
+      feed = Lich::Common::Inventory if defined?(Lich::Common::Inventory)
+      apis = {
+        'Inventory' => [feed, %i[current refresh feed_available?]],
+        'DRCI' => [(DRCI if defined?(DRCI)), %i[item_named? held_id stored_id worn_ref get_inventory_by_type]],
+        'DRCH' => [(DRCH if defined?(DRCH)), [:parse_health_lines]],
+        'Lich::Util' => [(Lich::Util if defined?(Lich::Util)), [:capture_command]],
+        'DRSkill' => [(DRSkill if defined?(DRSkill)), %i[list gained_exp]],
+        'Script' => [Script, %i[running start]]
+      }
+      missing = apis.flat_map do |name, (api, methods)|
+        methods.filter_map { |method| "#{name}.#{method}" unless api&.respond_to?(method) }
+      end
+      missing << 'DRCM::WEALTH_COPPER_REGEX' unless defined?(DRCM::WEALTH_COPPER_REGEX)
+      reply.call(action: action, character: checkname, revision: DRBridge::Request::REVISION,
+                 lich_version: (LICH_VERSION if defined?(LICH_VERSION)), missing: missing,
+                 feed_seen: feed&.respond_to?(:feed_available?) && feed.feed_available?,
+                 inventory_age: (feed.current&.age if feed&.respond_to?(:current)),
+                 watch_busy: Script.running.any? { |s| s.name == 'drbridge-watch' })
+    when 'watch'
+      adapter = DRBridge::Integration.load_from(SCRIPT_DIR)
+      # Separate script name so a long observation never blocks controls.
+      observer.want_downstream = args == ['lines']
+      observer.want_script_output = observer.want_downstream
+      sample_at = 0
+      while client.alive?
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        if now >= sample_at
+          reply.call(event: 'snapshot', state: snapshot.call)
+          sample_at = now + 1
+        end
+        if observer.want_downstream
+          line = observer.gets(0.2)
+          reply.call(event: 'line', text: line.scrub) if line && !line.empty?
+        else
+          sleep 0.2
+        end
+      end
+    when 'items'
+      require File.join(root, 'inventory')
+      cached = args[1] == 'cached'
+      raise DRBridge::Error, 'In roundtime. Use dr wait ready first.' if !cached && checkrt.positive?
+      reply.call(DRBridge::Inventory.query(Lich::Common::Inventory, DRCI, args.first, args[2], cached))
+    when 'equipment'
+      raise DRBridge::Error, 'In roundtime. Use dr wait ready first.' if checkrt.positive?
+      items = DRCI.get_inventory_by_type('combat')
+      raise DRBridge::Error, 'No equipment listing confirmed. Try dr command "inventory combat".' if items.empty?
+      reply.call(action: action, items: items)
+    when 'command', 'step'
+      command = DRBridge::Command.new(items: DRCI, healing: DRCH, money: DRCM, readiness: readiness,
+                                      inventory: (Lich::Common::Inventory if defined?(Lich::Common::Inventory)))
+      if action == 'step'
+        others = Script.running.reject { |s| s.equal?(observer) || s.name.start_with?('drbridge') }
+        context = { 'character' => checkname, 'location' => { 'id' => Room.current&.id }, 'scripts' => others }
+      end
+      response = command.call(action, args, context: context) do |line|
+        attempted = true
+        Lich::Util.capture_command(line, /\S/, /<prompt\b/, usexml: false, use_fput: false, timeout: 4)
+      end
+      reply.call(response)
+    else
+      adapter = DRBridge::Integration.load_from(SCRIPT_DIR)
+      control = DRBridge::Controller.new(Script, adapter, SCRIPT_DIR, checkname)
+      if action == 'routes'
+        reply.call(action: action, routes: control.routes)
+      else
+        if action == 'travel'
+          character, start, target = args
+          unless character == checkname && Room.current&.id.to_s == start
+            raise DRBridge::Error, 'Character or room changed before travel'
+          end
+          attempted = true
+          reply.call(control.call(['run', 'go2', target]).merge(action: action))
+        else
+          attempted = true
+          reply.call(control.call([action, *args]))
+        end
+      end
+    end
+  end
+rescue StandardError, LoadError => e
+  known = defined?(DRBridge::Error) && e.is_a?(DRBridge::Error)
+  # Controller validation errors are refusals. An unexpected exception
+  # after entering capture can occur even after the server did the work.
+  uncertain = attempted && (!known || %w[command step].include?(action))
+  reply.call(attempted: uncertain, error: known ? e.message : "Lich bridge failed (#{e.class})") if client.alive?
+end
