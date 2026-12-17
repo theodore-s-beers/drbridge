@@ -103,7 +103,7 @@ module DRBridge
     end
 
     def read_reply(socket, token)
-      each_reply(socket, token) { |data| return data }
+      enum_for(:each_reply, socket, token).first
     end
 
     def each_reply(socket, token)

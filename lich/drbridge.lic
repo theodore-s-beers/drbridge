@@ -89,6 +89,7 @@ begin
     if (observer.name == 'drbridge-watch') != (action == 'watch')
       raise DRBridge::Error, 'Invalid bridge endpoint'
     end
+
     if %w[doctor command step].include?(action)
       require File.join(root, 'command')
       load File.join(root, 'reply.rb') unless DRBridge::Reply.respond_to?(:experience?)
@@ -111,13 +112,13 @@ begin
         'Script' => [Script, %i[running start]]
       }
       missing = apis.flat_map do |name, (api, methods)|
-        methods.filter_map { |method| "#{name}.#{method}" unless api&.respond_to?(method) }
+        methods.filter_map { |method| "#{name}.#{method}" unless api.respond_to?(method) }
       end
       missing << 'DRCM::WEALTH_COPPER_REGEX' unless defined?(DRCM::WEALTH_COPPER_REGEX)
       reply.call(action: action, character: checkname, revision: DRBridge::Request::REVISION,
                  lich_version: (LICH_VERSION if defined?(LICH_VERSION)), missing: missing,
-                 feed_seen: feed&.respond_to?(:feed_available?) && feed.feed_available?,
-                 inventory_age: (feed.current&.age if feed&.respond_to?(:current)),
+                 feed_seen: (feed.feed_available? if feed.respond_to?(:feed_available?)),
+                 inventory_age: (feed.current&.age if feed.respond_to?(:current)),
                  watch_busy: Script.running.any? { |s| s.name == 'drbridge-watch' })
     when 'watch'
       adapter = DRBridge::Integration.load_from(SCRIPT_DIR)
@@ -142,11 +143,14 @@ begin
       require File.join(root, 'inventory')
       cached = args[1] == 'cached'
       raise DRBridge::Error, 'In roundtime. Use dr wait ready first.' if !cached && checkrt.positive?
+
       reply.call(DRBridge::Inventory.query(Lich::Common::Inventory, DRCI, args.first, args[2], cached))
     when 'equipment'
       raise DRBridge::Error, 'In roundtime. Use dr wait ready first.' if checkrt.positive?
+
       items = DRCI.get_inventory_by_type('combat')
       raise DRBridge::Error, 'No equipment listing confirmed. Try dr command "inventory combat".' if items.empty?
+
       reply.call(action: action, items: items)
     when 'command', 'step'
       command = DRBridge::Command.new(items: DRCI, healing: DRCH, money: DRCM, readiness: readiness,
@@ -171,6 +175,7 @@ begin
           unless character == checkname && Room.current&.id.to_s == start
             raise DRBridge::Error, 'Character or room changed before travel'
           end
+
           attempted = true
           reply.call(control.call(['run', 'go2', target]).merge(action: action))
         else

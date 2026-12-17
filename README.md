@@ -171,8 +171,22 @@ ln -s ../../../DRBridge/lich/drbridge.lic Lich5/scripts/custom/drbridge-watch.li
 
 This requires Lich's detachable listener with script_list support and the semicolon command prefix. Use a trusted local listener. Requests carry encoded arguments and a random correlation ID. The helper replies only to the matching loopback peer. Encoding is reversible. Avoid sending secrets, since Lich or the shell may log inputs. Lich caches required Ruby files for the session.
 
-Run the offline tests from DRBridge using Ruby 4 and Minitest. The default suite uses synthetic data and needs no Lich installation. Set `DRBRIDGE_LICH` to also exercise the installed Lich parsers.
+## Development
+
+Run these commands from DRBridge with Ruby 4 and Bundler. The CLI and Lich helpers can still run directly without the development tools.
 
 ```sh
-ruby -e 'Dir["test/*_test.rb"].each { |f| require_relative f }'
+bundle install
+bundle exec rake
 ```
+
+The default task runs RuboCop and the offline test suite. To run individual tasks, use
+
+| Command                                        | Effect                                                 |
+| ---------------------------------------------- | ------------------------------------------------------ |
+| `bundle exec rake lint`                        | Check Ruby layout and lint rules without editing files |
+| `bundle exec rake format`                      | Apply safe layout corrections only                     |
+| `bundle exec rake test`                        | Run the tests with synthetic data                      |
+| `DRBRIDGE_LICH=../Lich5 bundle exec rake test` | Run the same tests with installed Lich parsers         |
+
+RuboCop also checks `bin/dr` and `lich/drbridge.lic`. The tests use local sockets and send no game commands.

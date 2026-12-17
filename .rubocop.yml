@@ -1,0 +1,25 @@
+AllCops:
+  TargetRubyVersion: 4.0
+  DisabledByDefault: true
+  NewCops: disable
+  SuggestExtensions: false
+  Include:
+    - "**/*.rb"
+    - "bin/dr"
+    - "lich/**/*.lic"
+    - "Gemfile"
+    - "Rakefile"
+  Exclude:
+    - ".bundle/**/*"
+    - ".jj/**/*"
+    - "vendor/**/*"
+
+Layout:
+  Enabled: true
+
+# Long game messages and regular expressions are easier to review intact.
+Layout/LineLength:
+  Enabled: false
+
+Lint:
+  Enabled: true

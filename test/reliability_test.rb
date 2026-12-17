@@ -134,6 +134,7 @@ class DestinationTest < Minitest::Test
   def current = @old
 
   def refresh(timeout:)
+    assert_operator timeout, :>, 0
     @refreshes += 1
     @fresh
   end

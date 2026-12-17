@@ -3,6 +3,7 @@
 # Exercise the installed Lich parsers on request. Standalone tests use only
 # the responses and item patterns needed for these synthetic examples.
 if ENV["DRBRIDGE_LICH"]
+  $ORDINALS ||= [] # Normally initialized by the running Lich session.
   %w[common-healing-data common-healing common-money-data common-items].each do |file|
     require File.expand_path("lib/dragonrealms/commons/#{file}", ENV.fetch("DRBRIDGE_LICH"))
   end

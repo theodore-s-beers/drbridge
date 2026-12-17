@@ -55,7 +55,7 @@ module DRBridge
       raise Error, "Usage: dr sales [--last N]" if command == "sales" && !args.empty?
 
       adapter ||= Integration.load_from
-      raise Error, "Offline reports require a local training integration" unless adapter&.respond_to?(:history)
+      raise Error, "Offline reports require a local training integration" unless adapter.respond_to?(:history)
 
       methods = { "sales" => [:sales], "rates" => [:rates], "hunts" => %i[summary detail] }
       unless methods.fetch(command, []).all? { |method| adapter.respond_to?(method) }

@@ -14,6 +14,9 @@ class BridgeTest < Minitest::Test
     install_helpers
     @local, @lich = Socket.pair(:UNIX, :STREAM, 0)
     @local.define_singleton_method(:local_address) { Addrinfo.tcp("127.0.0.1", 50123) }
+    @lich.define_singleton_method(:declared_feeds) { [:script_list] }
+    @lich.define_singleton_method(:remote_address) { Addrinfo.tcp("127.0.0.1", 50123) }
+    @lich.define_singleton_method(:alive?) { true }
     @client = DRBridge::Client.new(timeout: 1)
   end
 
@@ -31,9 +34,6 @@ class BridgeTest < Minitest::Test
     raise "unexpected command" unless match
 
     requester = @lich
-    requester.define_singleton_method(:declared_feeds) { [:script_list] }
-    requester.define_singleton_method(:remote_address) { Addrinfo.tcp("127.0.0.1", 50123) }
-    requester.define_singleton_method(:alive?) { true }
     # No puts method on this other client. Accidentally replying there fails.
     other = OpenStruct.new(
       alive?: true,

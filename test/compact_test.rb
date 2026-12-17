@@ -62,20 +62,21 @@ class CompactTest < Minitest::Test
     updated = state.merge("roundtime" => 3, "scripts" => [], "skills" => state["skills"].transform_values do |row|
       row.merge("mindstate" => row["mindstate"] + 1)
     end)
-    @client.define_singleton_method(:watch) do |lines:, &sink|
+    client = Object.new
+    client.define_singleton_method(:watch) do |lines:, &sink|
       sink.call("event" => "snapshot", "state" => state)
       sink.call("event" => "line", "text" => "unrelated\nYou hide.\nA snake arrives.") if lines
       sink.call("event" => "snapshot", "state" => updated)
       raise "ignored --until"
     end
     out = StringIO.new
-    DRBridge::CLI.run(["watch", "--until", "demo-hunt", *args], client: @client, out: out)
+    DRBridge::CLI.run(["watch", "--until", "demo-hunt", *args], client: client, out: out)
     out.string
   end
 
   def test_filtered_watch_excludes_unrequested_fields_including_the_first_json_frame
     events = watch("--skills", "Stealth,First Aid", "--match", "HIDE", "--json").lines.map { |line| JSON.parse(line) }
-    assert_equal %w[snapshot line skill skill absent], events.map { |e| e["event"] }
+    assert_equal(%w[snapshot line skill skill absent], events.map { |e| e["event"] })
     assert_equal ["Stealth", "First Aid"], events.first.dig("state", "skills").keys
     assert_equal "You hide.", events[1]["text"]
     refute_includes events.to_s, "Evasion"
