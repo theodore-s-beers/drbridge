@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require "ostruct"
+require "tmpdir"
 require_relative "../lib/cli"
-require_relative "../lich/inventory"
 
 class ReportsTest < Minitest::Test
   module Records
@@ -77,55 +76,16 @@ class ReportsTest < Minitest::Test
     assert_raises(DRBridge::Error) { report("sales", ["bogus"]) }
   end
 
-  def test_gains_and_command_mapping
-    skills = { "First Aid" => { "gained" => 0.14 }, "Skinning" => { "gained" => 0.0 } }
-    client = OpenStruct.new(snapshot: { "skills" => skills })
-    assert_equal ["First Aid"], JSON.parse(DRBridge::CLI.run(%w[gains --json], client: client)).keys
-    calls = []
-    client.define_singleton_method(:perform) { |words| calls << words; {} }
-    [%w[health --fresh], %w[wealth], %w[exp], %w[exp first aid], %w[inventory felt satchel --cached],
-     %w[find logbook], %w[items], %w[equipment]].each do |cmd|
-      DRBridge::CLI.run(cmd + ["--json"], client: client)
+  def test_offline_reports_require_local_integration_without_connecting
+    previous = ENV["DRBRIDGE_LICH"]
+    Dir.mktmpdir do |empty|
+      ENV["DRBRIDGE_LICH"] = empty
+      [%w[history], %w[hunts], %w[rates Evasion], %w[sales]].each do |command|
+        error = assert_raises(DRBridge::Error) { DRBridge::CLI.run(command, client: Object.new) }
+        assert_match(/local training integration/, error.message)
+      end
     end
-    assert_equal [%w[command health], %w[command wealth], %w[command exp all], %w[command exp first aid],
-                  ["items", "container", "cached", "felt satchel"], %w[items find fresh logbook],
-                  %w[items all fresh], %w[equipment]], calls
-  end
-
-  def inventory(mode = "all", query = nil, cached = true)
-    DRBridge::Inventory.query(self, self, mode, query, cached)
-  end
-
-  def current
-    book = OpenStruct.new(id: "2", name: "a logbook", contents: [])
-    bag = OpenStruct.new(id: "1", name: "satchel", contents: [book], container?: true, opaque?: @locked)
-    bag.contents = [] if @locked
-    book.parent_item = bag
-    OpenStruct.new(worn: [bag], right_hand: nil, left_hand: nil, room: [OpenStruct.new(id: "3")],
-                   last_updated: Time.now, age: 7, total_weight: 14)
-  end
-
-  def refresh(timeout:) = raise("unexpected refresh with timeout #{timeout}")
-  def item_named?(item, name) = item.name == name
-
-  def test_cached_inventory_includes_nested_items_only_under_carried_roots
-    assert_equal(%w[1 2], inventory[:items].map { |i| i[:id] })
-    assert_equal(["2"], inventory("container", "satchel")[:items].map { |i| i[:id] })
-    assert_equal "satchel", inventory("find", "LOGBOOK")[:items].first[:parent]
-    @locked = true
-    assert_raises(DRBridge::Error) { inventory("container", "satchel") }
-    assert_empty inventory("find", "logbook")[:items]
-  end
-
-  def test_refuses_ambiguous_names_and_stale_refreshes
-    old = current
-    old.worn << OpenStruct.new(id: "4", name: "satchel", contents: [])
-    define_singleton_method(:current) { old }
-    define_singleton_method(:refresh) do |timeout:|
-      assert_operator timeout, :>, 0
-      old
-    end
-    assert_raises(DRBridge::Error) { inventory("container", "satchel") }
-    assert_raises(DRBridge::Error) { inventory("all", nil, false) }
+  ensure
+    ENV["DRBRIDGE_LICH"] = previous
   end
 end

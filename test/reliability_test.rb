@@ -110,6 +110,34 @@ class ReplyTest < Minitest::Test
     assert_equal "unknown", run_command("health", ["Your body feels good."])[:outcome]
     assert_equal "unknown", run_command("inventory", ["[Use INVENTORY HELP for more options.]"])[:outcome]
   end
+
+  def test_capture_does_not_imply_success
+    reply = Struct.new(:status, :lines).new(:complete, ["I could not find what you were referring to."])
+    classify = -> { DRBridge::Reply.classify("look in my bag", reply, {}, {}, nil) }
+    assert_equal "object_not_found", classify.call[:reason]
+    reply.lines = ["...wait 3 seconds."]
+    assert_equal "roundtime", classify.call[:reason]
+    reply.lines = ["A visitor arrives."]
+    assert_equal "unknown", classify.call[:outcome]
+    reply.lines = ["In the grey bag you see an apple."]
+    assert_equal "success", classify.call[:outcome]
+    reply.status = :no_end
+    assert_equal "unknown", classify.call[:outcome]
+  end
+
+  def test_item_patterns_must_agree_with_hand_ids
+    items = Module.new
+    items.const_set(:GET_ITEM_SUCCESS_PATTERNS, [/^You get/])
+    items.const_set(:GET_ITEM_FAILURE_PATTERNS, [/^Get what/])
+    reply = Struct.new(:status, :lines).new(:complete, ["You get a hood."])
+    before = { hand_ids: { right: nil } }
+    after = { hand_ids: { right: "123" } }
+    classify = ->(state) { DRBridge::Reply.classify("get my hood", reply, before, state, items) }
+    assert_equal "success", classify.call(after)[:outcome]
+    assert_equal "unknown", classify.call(before)[:outcome]
+    reply.lines << "Get what?"
+    assert_equal "failed", classify.call(after)[:outcome]
+  end
 end
 
 class DestinationTest < Minitest::Test
@@ -192,5 +220,37 @@ class DestinationTest < Minitest::Test
     @after = false
     @fresh = { "7" => OpenStruct.new(worn?: true) }
     assert_equal "success", put("wear my hood")[:outcome]
+  end
+end
+
+class CheckedCommandTest < Minitest::Test
+  def setup
+    @state = { hand_ids: { right: nil }, hands: { right: "Empty" }, roundtime: 0, cast_roundtime: 0 }
+    @context = { "character" => "Example", "location" => { "id" => 12 }, "scripts" => [] }
+    @guard = JSON.generate(["Example", 12, nil, [nil, nil], ["Empty", nil]])
+    @items = Module.new
+    @items.const_set(:GET_ITEM_SUCCESS_PATTERNS, [/^You get/])
+    @command = DRBridge::Command.new(items: @items, healing: nil, money: nil, readiness: -> { @state })
+  end
+
+  def test_receiving_a_different_item_stops_the_sequence
+    @items.define_singleton_method(:held_id) { |name, except:| name == "book" && except.empty? ? "7" : nil }
+    response = @command.call("step", [@guard, "get my hood from my backpack"], context: @context) do
+      @state = { hand_ids: { right: "7" } }
+      Struct.new(:status, :lines).new(:complete, ["You get a book."])
+    end
+    assert_equal "unknown", response[:outcome]
+    assert_equal "item_change_unconfirmed", response[:reason]
+  end
+
+  def test_changed_room_or_ambiguous_held_item_prevents_send
+    @items.define_singleton_method(:held_id) { |_| nil }
+    assert_raises(DRBridge::Error) do
+      @command.call("step", [@guard, "wear my hood"], context: @context) { flunk }
+    end
+    @context["location"]["id"] = 13
+    assert_raises(DRBridge::Error) do
+      @command.call("step", [@guard, "look"], context: @context) { flunk }
+    end
   end
 end

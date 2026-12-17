@@ -6,8 +6,6 @@ module DRBridge
   module Reply
     module_function
 
-    # Lich can already have revision 2 loaded when this helper is upgraded.
-    %i[FAILURES ITEMS POSES].each { |key| remove_const(key) if const_defined?(key, false) }
     FAILURES = {
       "roundtime" => /\A(?:\.\.\.\s*wait|Sorry, you may only type|You must wait \d+)/i,
       "object_not_found" => /\A(?:I could not find|I don't know what you are referring|What were you referring)/i,

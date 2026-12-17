@@ -79,11 +79,6 @@ begin
     reply.call(snapshot.call)
   else
     require File.join(root, 'controller')
-    load File.join(root, 'controller.rb') unless DRBridge::Controller.method_defined?(:routes)
-    # Upgrade an already connected session once, without restarting Lich.
-    unless defined?(DRBridge::Request::REVISION) && DRBridge::Request::REVISION == 3
-      load File.join(root, '..', 'lib', 'request.rb')
-    end
     action, *args = DRBridge::Request.decode(encoded)
     observer = Script.current
     if (observer.name == 'drbridge-watch') != (action == 'watch')
@@ -92,9 +87,7 @@ begin
 
     if %w[doctor command step].include?(action)
       require File.join(root, 'command')
-      load File.join(root, 'reply.rb') unless DRBridge::Reply.respond_to?(:experience?)
-      load File.join(root, 'command.rb') unless defined?(DRBridge::Command::REVISION)
-      unless DRBridge::Command::REVISION == DRBridge::Request::REVISION
+      unless defined?(DRBridge::Command::REVISION) && DRBridge::Command::REVISION == DRBridge::Request::REVISION
         raise DRBridge::Error, 'Command helper revision mismatch. Restart Lich when idle.'
       end
     end

@@ -96,14 +96,6 @@ class DoctorTest < Minitest::Test
     assert_includes @calls, ["doctor"]
   end
 
-  def test_offline_reports_do_not_depend_on_a_default_character
-    [%w[history], %w[hunts], %w[rates Evasion], %w[sales]].each do |command|
-      error = assert_raises(DRBridge::Error) { DRBridge::CLI.run(command, client: self) }
-      assert_match(/local training integration/, error.message)
-    end
-    assert_empty @calls
-  end
-
   def test_missing_installation_still_checks_live_channel
     Dir.mktmpdir do |empty|
       result = DRBridge::Doctor.new(self, lich: empty).run

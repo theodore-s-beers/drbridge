@@ -83,7 +83,7 @@ class BridgeTest < Minitest::Test
     env.module_eval(File.read(file), file)
   end
 
-  def test_hunt_baseline_follows_only_the_script_that_registered_it
+  def test_hunt_baseline_round_trip
     install_adapter
     server = Thread.new { serve(progress: true) }
     state = @client.send(:request, @local)
@@ -112,8 +112,6 @@ class BridgeTest < Minitest::Test
     refute_includes state.to_json, "private"
     assert_includes(run_cli.call("skills", "first", "aid"), "21/34")
     assert_equal(state, JSON.parse(run_cli.call("status", "--json")))
-    assert_equal(state["skills"], JSON.parse(run_cli.call("--json", "skills", "First Aid")))
-    assert_raises(DRBridge::Error) { run_cli.call("skills", "Unknown") }
   end
 
   def test_training_routes_are_optional
@@ -139,22 +137,15 @@ class BridgeTest < Minitest::Test
     assert_empty @launches
   end
 
-  def test_game_command_and_response_on_private_channel
-    server = Thread.new { serve }
-    data = @client.send(:request, @local, %w[command health])
-    server.value
-    assert_equal({ "action" => "command", "status" => "complete", "lines" => ["Healthy."] }, data.slice("action", "status", "lines"))
-    assert_equal "sitting", data.dig("state", "posture")
-    assert_equal 0, data.dig("state", "roundtime")
-    assert_equal([["health", { usexml: false, use_fput: false, timeout: 4 }]], @sent)
-  end
-
-  def test_uses_lich_health_and_money_parsers_and_keeps_raw_lines
+  def test_game_command_parsing_and_private_channel
     health = ["Your body feels great.", "You have no significant injuries."]
     server = Thread.new { serve(lines: health) }
     data = @client.send(:request, @local, %w[command health])
     server.value
-    assert_equal health, data["lines"]
+    assert_equal({ "action" => "command", "status" => "complete", "lines" => health }, data.slice("action", "status", "lines"))
+    assert_equal "sitting", data.dig("state", "posture")
+    assert_equal 0, data.dig("state", "roundtime")
+    assert_equal([["health", { usexml: false, use_fput: false, timeout: 4 }]], @sent)
     assert_equal [], data.dig("health", "wounds")
     assert_equal false, data.dig("health", "diseased")
 

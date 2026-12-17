@@ -10,8 +10,7 @@ module DRBridge
   # Shared validation on each side of the Lich connection. Never splice
   # user text (including script arguments) into a frontend command line.
   module Request
-    NAME = /\A[a-zA-Z0-9_][a-zA-Z0-9_-]*\z/ unless const_defined?(:NAME, false)
-    remove_const(:REVISION) if const_defined?(:REVISION, false)
+    NAME = /\A[a-zA-Z0-9_][a-zA-Z0-9_-]*\z/
     REVISION = 3
 
     def self.encode(words)

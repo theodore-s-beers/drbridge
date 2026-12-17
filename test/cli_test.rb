@@ -53,13 +53,38 @@ class CliTest < Minitest::Test
     assert_equal([%w[command inventory]], commands)
   end
 
-  def test_control_commands_have_a_machine_readable_result
+  def test_command_warnings_for_unconfirmed_destination_and_reports
+    reply = nil
     client = Object.new
-    client.define_singleton_method(:perform) do |request|
-      { "action" => request.first, "script" => "wait", "status" => "stopped" }
+    client.define_singleton_method(:perform) { |_| reply }
+
+    reply = { "action" => "command", "status" => "complete", "reason" => "destination_unconfirmed",
+              "lines" => ["You put your hood in your pack."] }
+    assert_includes DRBridge::CLI.run(["command", "put my hood in my pack"], client: client),
+                    "Destination unconfirmed"
+
+    reply = { "action" => "command", "status" => "complete", "reason" => "unconfirmed", "lines" => ["Wealth:"] }
+    assert_includes DRBridge::CLI.run(["wealth"], client: client), "Could not verify a complete report"
+
+    reply = { "action" => "command", "status" => "complete", "reason" => "unconfirmed", "lines" => ["Something."] }
+    assert_equal "Something.", DRBridge::CLI.run(["command", "look"], client: client)
+  end
+
+  def test_command_mapping_to_bridge_requests
+    calls = []
+    client = Object.new
+    client.define_singleton_method(:perform) do |words|
+      calls << words
+      { "action" => words.first, "script" => words[1], "status" => "stopped" }
     end
 
-    output = DRBridge::CLI.run(%w[stop wait --json], client: client)
-    assert_equal("stopped", JSON.parse(output).fetch("status"))
+    outputs = [%w[health --fresh], %w[wealth], %w[exp], %w[exp first aid], %w[inventory felt satchel --cached],
+               %w[find logbook], %w[items], %w[equipment], %w[stop wait]].map do |cmd|
+      DRBridge::CLI.run(cmd + ["--json"], client: client)
+    end
+    assert_equal [%w[command health], %w[command wealth], %w[command exp all], %w[command exp first aid],
+                  ["items", "container", "cached", "felt satchel"], %w[items find fresh logbook],
+                  %w[items all fresh], %w[equipment], %w[stop wait]], calls
+    assert_equal({ "action" => "stop", "script" => "wait", "status" => "stopped" }, JSON.parse(outputs.last))
   end
 end

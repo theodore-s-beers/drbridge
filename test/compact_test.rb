@@ -29,7 +29,9 @@ class CompactTest < Minitest::Test
     assert_equal expected, JSON.parse(query("skills", "first", "aid", "Stealth", "STEALTH", "--json")).keys
     assert_equal expected, JSON.parse(query("skills", "First Aid,stealth", "--json")).keys
     assert_equal expected, JSON.parse(query("gains", "First Aid", "stealth", "--json")).keys
+    assert_equal ["First Aid", "Evasion"], JSON.parse(query("gains", "--json")).keys
     refute_includes query("gains"), "Stealth"
+    assert_raises(DRBridge::Error) { query("skills", "") }
     assert_raises(DRBridge::Error) { query("skills", "Stealth", "badskill") }
   end
 
