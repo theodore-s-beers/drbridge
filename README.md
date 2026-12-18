@@ -4,17 +4,17 @@ DRBridge lets you inspect and drive a running DragonRealms session from the shel
 
 ## Setup
 
-The bundled Ruby CLI uses only the standard library and requires Lich's detachable listener with `script_list` support and the `;` command prefix. Assuming `DRBridge` and `Lich5` are sibling directories, install the two helper links from their parent directory (Lich loads the same helper under two names so monitoring stays independent of normal requests):
+The bundled Ruby CLI uses only the standard library and requires Lich's detachable listener with `script_list` support and the `;` command prefix. Assuming `drbridge` and `Lich5` are sibling directories, install the two helper links from their parent directory (Lich loads the same helper under two names so monitoring stays independent of normal requests):
 
 ```sh
-ln -s ../../../DRBridge/lich/drbridge.lic Lich5/scripts/custom/drbridge.lic
-ln -s ../../../DRBridge/lich/drbridge.lic Lich5/scripts/custom/drbridge-watch.lic
+ln -s ../../../drbridge/lich/drbridge.lic Lich5/scripts/custom/drbridge.lic
+ln -s ../../../drbridge/lich/drbridge.lic Lich5/scripts/custom/drbridge-watch.lic
 ```
 
-Add `DRBridge/bin` to your `PATH` (or invoke `./DRBridge/bin/dr` directly), then run `dr --help` for the full command summary or check your session with `dr doctor`:
+Add `drbridge/bin` to your `PATH` (or invoke `./drbridge/bin/dr` directly), then run `dr --help` for the full command summary or check your session with `dr doctor`:
 
 ```sh
-export PATH="$PWD/DRBridge/bin:$PATH"
+export PATH="$PWD/drbridge/bin:$PATH"
 dr doctor
 dr status
 ```
